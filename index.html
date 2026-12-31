@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>种子成长体感互动</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#17191b;color:#eafff8;font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+canvas#c{position:fixed;inset:0;width:100%;height:100%}
+#left{position:fixed;left:1.6vw;top:2.2vh;bottom:2.2vh;width:clamp(240px,20vw,430px);display:flex;flex-direction:column;gap:1.2vh;pointer-events:none}
+#left>*{flex:none;pointer-events:auto}
+#guide{background:#0e1213cc;border:1px solid #5fd8c944;border-radius:16px;padding:14px 16px}
+#title{font-size:clamp(18px,1.6vw,28px);font-weight:700}
+#action{font-size:clamp(16px,1.3vw,23px);margin-top:6px;color:#9ff0d8;line-height:1.5}
+#fact{font-size:clamp(13px,.95vw,16px);margin-top:8px;opacity:.75;line-height:1.6}
+#bar{height:10px;border-radius:5px;background:#ffffff1c;margin-top:12px;overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(90deg,#43c6d6,#8be88f)}
+#hint{font-size:14px;margin-top:8px;color:#ffd98a;min-height:20px}
+#cam{position:relative;width:min(100%,33vh);aspect-ratio:4/3;border-radius:14px;overflow:hidden;border:1px solid #5fd8c944;background:#000;display:none}
+#cam video,#cam canvas{position:absolute;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#start{position:fixed;inset:0;background:#101314f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+#start h1{font-size:clamp(28px,4vw,52px)}
+#start p{max-width:640px;line-height:1.9;opacity:.8}
+button{font:inherit;font-size:18px;padding:12px 30px;border-radius:30px;border:0;cursor:pointer;background:#6fe3c0;color:#06201a}
+button.alt{background:transparent;color:#bff5e6;border:1px solid #6fe3c088}
+label{font-size:15px;opacity:.85}
+#msg{color:#ffd98a;min-height:24px;max-width:640px}
+#mem{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:330px}
+#mem canvas{width:100%;aspect-ratio:5/7;background:#0e1213cc;border:1px solid #5fd8c944}
+#mem canvas.on{border-color:#8ff5d8}
+#mem:not(.has){display:none}
+#left>#gal{flex:1 1 0;min-height:0;overflow:hidden;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;align-content:start}
+#gal figure{position:relative;border:1px solid #8ff5d855;aspect-ratio:200/245}
+#gal canvas{display:block;width:100%;height:100%}
+#gal figcaption{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:13px;text-shadow:0 1px 3px #000}
+#bar2{display:flex;gap:8px;width:max-content}
+#bar2 button{font-size:clamp(13px,1vw,15px);padding:8px 14px;white-space:nowrap;background:#0e1213cc;color:#eafff8;border:1px solid #6fe3c077}
+/* 右侧：五个阶段 + 每个阶段结束时的照片 */
+#stages{position:fixed;right:1.6vw;top:2.2vh;bottom:2.2vh;display:grid;grid-template-rows:repeat(5,1fr);gap:1.2vh;list-style:none}
+#stages li{display:flex;align-items:center;gap:10px;min-height:0}
+#stages .tag{position:relative;width:clamp(92px,9.5vw,190px);padding:clamp(8px,1.3vh,16px) 6px;text-align:center;font-weight:600;font-size:clamp(13px,1.15vw,22px);white-space:nowrap;background:#ffffff0a;color:#ffffff66}
+#stages .done .tag{background:#6fe3c026;color:#eafff8}
+#stages .cur .tag{background:#6fe3c04d;color:#fff}
+#stages .tag i{position:absolute;left:0;bottom:0;height:4px;width:0;background:#8ff5d8}
+#stages .ph{position:relative;height:calc((95.6vh - 4.8vh)/5);aspect-ratio:1;border:1px dashed #ffffff22;display:grid;place-items:center;font-size:14px;color:#9ff0d8}
+#stages .cur .ph{border-color:#8ff5d899}
+#stages .shot .ph{border:1px solid #8ff5d877}
+#stages canvas{position:absolute;inset:0;width:100%;height:100%;display:none}
+#stages .shot canvas{display:block}
+#cmp{position:fixed;inset:0;background:#101314fa;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#cmp .pair{display:flex;gap:2vw}#cmp .pair>div{display:flex;flex-direction:column;align-items:center;gap:8px}
+#cmp canvas{width:min(46vw,54vh);height:auto;border:1px solid #5fd8c955;border-radius:14px}
+#cmp select{font:inherit;font-size:17px;padding:5px 12px;border-radius:8px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="left">
+  <div id="cam"><video id="v" playsinline muted></video><canvas id="sk"></canvas></div>
+  <div id="guide"><div id="title"></div><div id="action"></div><div id="bar"><div id="fill"></div></div><div id="hint"></div><div id="fact"></div></div>
+  <div id="mem"></div>
+  <div id="gal"></div>
+  <div id="bar2"><button data-k="Enter">继续</button><button data-k="t">揭晓</button><button data-k="p">回放</button><button data-k="v">两株对比</button><button data-k="r">下一位</button></div>
+</div>
+<ol id="stages"></ol>
+<div id="cmp"><h2>看看它们是怎样长大的</h2><div class="pair"><div><select id="pa"></select><canvas id="c0" width="360" height="441"></canvas></div><div><select id="pb"></select><canvas id="c1" width="360" height="441"></canvas></div></div><button data-k="v">关闭</button></div>
+<div id="start">
+  <h1>我是一颗种子</h1>
+  <p>一次一位同学。摄像头放在腰部高度，距离约 2.5～3 米，保证蹲下和举手时全身都在画面里。<br>画面只在本机识别，本程序不录制、不上传。</p>
+  <label><input type="checkbox" id="pause" checked> 每个阶段结束时停下来观察（按回车继续）</label>
+  <button id="go">开启摄像头</button>
+  <button id="demo" class="alt">无摄像头演示（键盘操作）</button>
+  <div id="msg"></div>
+  <p style="font-size:13px">老师快捷键：回车 继续　T 揭晓观察结果　P 回放生长过程　V 两株对比　R 重新开始　空格 跳到下一阶段　F 全屏　C 显示/隐藏摄像头小窗</p>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
+
+
+/* ========== 五个阶段：动作不是固定口令，身体的连续变化直接塑造植物 ========== */
+const STAGES=[
+ {name:'种子苏醒',sec:3, act:'蹲下来，抱一抱自己，变成一颗小种子', wait:'小种子还在等你蹲下来', ask:'小种子还没有长出来，你觉得它接下来会发生什么？'},
+ {name:'破土扎根',sec:9, act:'慢慢站起来，两只手向下伸，帮小种子长出根', wait:'把手向下伸，根才会长', ask:'小种子除了向上长，还向哪里长了？'},
+ {name:'茎叶舒展',sec:9, act:'站直，把两只手臂打开，长出树枝', wait:'小树枝在等你打开手臂', ask:'你发现它的枝条都朝一个方向生长吗？'},
+ {name:'自由生长',sec:12,act:'向左弯一弯，再向右弯一弯；两只手做不一样的动作', wait:'动一动身体，小植物才会继续长', ask:'哪株植物弯得更厉害？哪株长得更舒展？', ask1:'你的植物哪里弯弯的？哪里直直的？'},
+ {name:'生命绽放',sec:8, act:'两只手向上举起来，让花开放', wait:'小花苞在等你举起手', ask:'两株植物的花开在一样的位置吗？', ask1:'你的花开在了哪些地方？'}
+];
+const N_STEM=42, STEM_AT=[0,8,20,40,44];
+const COLORS=[['#6f6fd0','#9d7fe0','#dcb8ff'],['#b8568f','#e884b4','#ffd0e4'],['#c98a2e','#eebb45','#fff0a8'],['#c4503c','#ee7d55','#ffc49a'],['#3f72c4','#66a5ea','#c2e6ff']];
+const S={},gallery=[];let frames=[],frameT=0;let hist=[],histT=0,play=null;let P,student=0,waitPause=true;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+/* ---------- 植物的"个体基因"：枝条位置、叶片形态与颜色，每株不同但服从生长结构 ---------- */
+const PAL=[ // 蓝紫、紫、暖橙、淡黄、青蓝
+  [[62,84,200],[128,110,235],[196,188,255]], [[112,54,168],[176,96,214],[236,184,250]],
+  [[196,84,62],[244,142,76],[255,214,150]], [[196,150,70],[240,208,112],[255,246,196]], [[36,118,160],[70,176,196],[176,238,226]]];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function mkLeaf(at,pal,young){
+  const type=young?5:pick([0,1,1,2,2,3,4,4]);
+  const size=young?rnd(.35,.6):Math.exp(rnd(-.55,.5));
+  return{at,type,size,pal,yaw:rnd(-1.5,1.5),pitch:rnd(-.9,1.0),side:Math.random()<.5?-1:1,
+    bend:type===3?rnd(.45,.8):rnd(-.2,.4),twist:type===3?rnd(1.8,2.8):rnd(-.8,.8),alpha:Math.random()<.3?rnd(.34,.52):rnd(.66,.92),
+    lum:rnd(.82,1.14),ph:rnd(0,6.28),age:0,dots:Array.from({length:14},()=>[rnd(.1,.92),rnd(-.85,.85),rnd(.5,1.5)])};
+}
+const SIDE={'-1':[0,0,1,4],'1':[2,2,3]}; // 左侧冷色、右侧暖色
+function plan(){
+  const pals=[...PAL.keys()].sort(()=>Math.random()-.5).slice(0,3), out=[], n=8+Math.floor(Math.random()*4);
+  const first=Math.random()<.5?-1:1;
+  for(let k=0;k<n;k++){
+    const s=k%2?-first:first;
+    const at=Math.round(clamp(5+k*(31/n)+rnd(-2.5,2.5),4,39));
+    const pal=pick(SIDE[s]), max=Math.max(4,Math.round(12-at*.17+rnd(-2.5,2.5)));
+    const count=Math.round(rnd(1.6,4));
+    const leaves=Array.from({length:count},()=>mkLeaf(rnd(1,max),Math.random()<.8?pal:pick(SIDE[s]),false));
+    leaves.push(mkLeaf(max,pal,Math.random()<.6));
+    out.push({s,at,max,z:rnd(-.95,.95),lift:rnd(-.35,.35),wob:rnd(0,6.28),len:rnd(.9,1.12)*(1.3-at/75),arc:rnd(.35,.8),sag:rnd(-.45,.7),a:[],acc:0,leaves});
+  }
+  for(let k=0,m=2+Math.floor(Math.random()*2);k<m;k++){ // 蕨类般的卷芽
+    const sd=k%2?first:-first, max=Math.round(rnd(5,9)), pal=pick(SIDE[sd]);
+    out.push({s:sd,at:Math.round(clamp(9+k*(30/m)+rnd(-3,3),6,40)),max,z:rnd(-.8,.8),lift:rnd(-.6,0),wob:rnd(0,6.28),len:rnd(.8,1.1),arc:rnd(.3,.7),sag:rnd(-.3,.4),a:[],acc:0,leaves:[],fern:true,pal});
+  }
+  for(const sd of[-1,1]){const pal=pick(SIDE[sd]);
+    out.push({s:sd,at:99,max:8,z:sd*.25,lift:0,wob:rnd(0,6.28),len:.9,arc:.25,sag:.3,a:[],acc:0,pal,crown:true,leaves:[mkLeaf(4,pal)]});}
+  return out;
+}
+function planRoots(){
+  return[[0,7,15,0],[-1,5,13,0],[1,5,13,0],[-1,3.4,10,.55],[1,3.4,10,.55],[-1,2.6,7,1.1],[1,2.6,7,1.1]].map(([s,w,max,off],k)=>({
+    s,w:w*rnd(.85,1.15),max:Math.round(max*rnd(.8,1.15)),y:k<5?rnd(0,.012):rnd(.035,.06),off:s*off*rnd(.3,.7),wob:rnd(0,6.28),a:[],acc:0,
+    kids:Array.from({length:k<3?5:3},(_,j)=>({at:Math.round(2+j*2.3+rnd(-1,1)),turn:(j%2?1:-1)*rnd(.55,1.25),n:Math.round(rnd(3,k<3?7:5)),bend:rnd(-.14,.14),hair:rnd(.5,1.4)*(Math.random()<.5?-1:1)}))}));
+}
+function restart(){
+  if(!P||S.done)student++;
+  hist=[];play=null;frames=[];frameT=0;
+  Object.assign(S,{stage:0,p:0,hold:false,done:false,away:0,reset:0,reveal:false,saved:false,shots:[],snap:-1,snapT:0,go:false,t:0,motion:0,last:null});
+  P={ep:[],leanT:0,curve:Array(44).fill(0),mem:[],marks:[],stem:[],stemZ:[],dir:0,phase:rnd(0,6.28),branches:plan(),stemLeaves:null,acc:0,open:0,color:Math.floor(Math.random()*COLORS.length),petals:5+Math.floor(Math.random()*3),wid:rnd(.85,1.2),
+     roots:planRoots()};
+}
+restart();
+function next(){S.hold=false;P.marks[S.stage]=Math.max(0,P.stem.length-1);S.p=0;if(S.stage<4)S.stage++;else S.done=true;}
+function skip(){if(S.done)return;if(S.hold)next();else S.p=1;}
+/* 左右倾倒按先后顺序记下来：先左后右 → 主干下段向左、上段向右 */
+function remember(dt,f){
+  const dir=f.lean>.16?1:f.lean<-.16?-1:0;
+  P.leanT=dir&&dir===P.leanDir?P.leanT+dt:0; P.leanDir=dir;
+  if(P.leanT>.6){const k=clamp(Math.abs(f.lean)*2.2,.6,1),last=P.ep.at(-1);
+    if(last&&last.d===dir)last.k=Math.max(last.k,k); else if(P.ep.length<4)P.ep.push({d:dir,k});}
+}
+const shapeOf=a=>({th:clamp(Math.abs(a.th),.15,2.35),curl:clamp((a.curl-.08)*1.35)});
+let arms=null;
+function curveAt(t){const x=clamp(t)*43,i=Math.floor(x);return lerp(P.curve[i],P.curve[Math.min(43,i+1)],x-i)}
+// 手臂离开身体的程度：垂在身侧=0，平举或举高=1
+const spreadOf=a=>clamp((Math.PI-Math.abs(a.th)-.35)/.85);
+function step(dt,f){
+  if(!f){S.away+=dt;if(S.away>25&&(S.stage>0||S.p>0)){restart();}return;}
+  S.away=0;
+  // 动作活跃度：动起来长得快一些
+  if(S.last){const d=Math.abs(f.lean-S.last.lean)*3+Math.abs(f.L.th-S.last.L.th)+Math.abs(f.R.th-S.last.R.th);S.motion=lerp(S.motion,clamp(d/dt/1.2),1-Math.exp(-dt*3));}
+  S.last={lean:f.lean,L:{...f.L},R:{...f.R}};
+  if(S.done){S.reset=f.knee<115?S.reset+dt:0;if(S.reset>4)restart();return;}
+  if(S.hold)return;                                   // 观察时间：植物定格
+  const m=P.mem[S.stage]||(P.mem[S.stage]={n:0,lean:0,l:[0,0],r:[0,0]});   // 记住这一阶段的动作（取平均，不是最后一刻）
+  if(S.stage>0&&S.stage<4)remember(dt,f);
+  m.n++;m.lean+=f.lean;m.l[0]+=Math.sin(f.L.th);m.l[1]+=Math.cos(f.L.th);m.r[0]+=Math.sin(f.R.th);m.r[1]+=Math.cos(f.R.th);
+  const i=S.stage, up=f.L.wy>0||f.R.wy>0;
+  const sl=spreadOf(f.L),sr=spreadOf(f.R), side=Math.max(0,Math.abs(f.lean)-.08);
+  let rate=0;
+  if(i===0) rate=f.knee<125?1:0;
+  else if(i===1) rate=f.knee>105?((f.L.wy<-.7)+(f.R.wy<-.7))/2:0;          // 手向下伸才扎根
+  else if(i===2) rate=f.knee>140&&(sl+sr)/2>.15?(sl+sr)/2:0;               // 手臂打开多少，就长多快
+  else if(i===3){const act=Math.max(sl,sr,clamp(side*5),S.motion);rate=act>.2?act:0;}
+  else rate=up?1:0;
+  S.rate=rate;
+  S.p=Math.min(1,S.p+dt*rate/STAGES[i].sec);
+  if(i>0&&rate>0) grow(dt*Math.max(rate,.5),f);
+  if(i===4) P.open=Math.max(P.open,S.p);
+  if(S.p>=1){S.snap=S.stage;S.snapT=0; if(waitPause)S.hold=true; else S.go=true;}   // 先拍下这一阶段的照片，再进入下一阶段
+}
+/* 只追加、不改写：已经长出的部分保留当时的动作痕迹 */
+function grow(dt,f){
+  const i=S.stage;
+  if(i>=1) P.roots.forEach(r=>{
+    if(r.a.length>=r.max)return;
+    const hands=r.s<0?[f.L]:r.s>0?[f.R]:[f.L,f.R], down=hands.filter(a=>a.wy<-.7).length/hands.length;
+    r.acc+=dt*(i===1?2*down:.15);
+    while(r.acc>=1&&r.a.length<r.max){r.acc--;
+      // 与竖直向下的夹角：手垂直向下→根直着扎，手向两侧斜伸→根向两侧长
+      const out=arm=>clamp(Math.PI-Math.abs(arm.th),.08,1.35);
+      const want=r.s===0?clamp((Math.sin(f.R.th)*out(f.R)+Math.sin(f.L.th)*out(f.L))*.35+f.lean*.5,-.5,.5):r.s*out(hands[0])+r.off;
+      r.a.push(clamp(want,-1.45,1.45)+Math.sin(r.a.length*.9+r.wob)*.2+rnd(-.08,.08));}
+  });
+  // 主茎长度跟随阶段；破土阶段还跟随“站起来多少”
+  let target=lerp(STEM_AT[i-1]||0,STEM_AT[i],S.p);
+  if(i===1) target=Math.min(STEM_AT[1],STEM_AT[1]*clamp((f.knee-95)/75)*clamp(S.p*1.6));
+  P.acc+=dt*3.5;
+  while(P.acc>=1){P.acc--; if(P.stem.length<Math.floor(target)){
+    const n=P.stem.length, lean=Math.abs(f.lean)<.05?0:f.lean;        // 小幅抖动视为直立
+    const want=Math.sin(n*.23+P.phase)*.2; // 自然弧度；左右倾倒的记忆另外记录在 P.ep
+    P.dir+=clamp((want-P.dir)*.17,-.085,.085); P.stem.push(P.dir);
+    P.stemZ.push(Math.sin(n*.17+P.phase*2)*.28);
+  }}
+  if(i<2)return;
+  if(!P.stemLeaves)P.stemLeaves=Array.from({length:3},()=>mkLeaf(rnd(3,32),Math.floor(Math.random()*PAL.length),Math.random()<.25));
+  for(const b of P.branches){ if(b.crown){if(i<4||P.stem.length<40)continue; if(b.at===99)b.at=P.stem.length-1;} if(P.stem.length<=b.at||b.a.length>=b.max)continue;
+    const arm=b.s<0?f.L:f.R, now=shapeOf(arm), keep=i===4&&!b.crown&&b.h!==undefined;   // 开花阶段：旧枝沿自己原来的方向长完，不再跟手
+    b.acc+=dt*1.7*(.2+.8*spreadOf(arm));
+    while(b.acc>=1&&b.a.length<b.max){b.acc--;
+      if(!keep){b.h=lerp(b.h??now.th,now.th,.45);b.c=lerp(b.c??now.curl,now.curl,.4);}
+      // 每一节记住“长出它的那一刻”手臂的角度 h、弯曲 c 和所在阶段 g，之后永不改写
+      b.a.push({h:b.h,c:b.c,g:i,z:b.z+Math.sin(b.a.length*.45+b.wob)*.35});}
+  }
+}
+/* ========== 三维生长结构与渲染 ========== */
+const cv=$('c'),cx=cv.getContext('2d');let W,H,DPR;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+let T=0;
+const wind=(p,a=1)=>a*(Math.sin(T*1.1+p)*0.6+Math.sin(T*2.3+p*1.7)*0.25+Math.sin(T*0.43+p*0.6)*0.4);
+
+function polar(p,a,r){return{x:p.x+Math.sin(a)*r,y:p.y-Math.cos(a)*r}}
+
+let live={lean:0,v:0};
+function follow(dt,f){
+  const K=P.ep.length;
+  for(let j=0;j<44;j++){const t=(j+.5)/44;let v=0;
+    if(K){const x=clamp(t*K-.5,0,K-1),i=Math.floor(x),a=P.ep[i],b=P.ep[Math.min(K-1,i+1)],u=smooth(smooth(x-i));
+      v=lerp(a.d*a.k,b.d*b.k,u)*(K>1?.85:.6)*smooth(t*(K>1?5:2));}
+    P.curve[j]+=(v-P.curve[j])*(1-Math.exp(-dt*2.5));}
+  if(f){const k=1-Math.exp(-dt*7);if(!arms)arms={'-1':shapeOf(f.L),'1':shapeOf(f.R)};
+    for(const[sd,a]of[['-1',f.L],['1',f.R]]){const to=shapeOf(a);arms[sd].th+=(to.th-arms[sd].th)*k;arms[sd].curl+=(to.curl-arms[sd].curl)*k;}}
+  else arms=null;const calm=S.hold||S.done||S.stage===4?.3:1, to=f?clamp(f.lean,-.6,.6)*calm:0; // 观察和开花时，树形基本定格
+  live.v+=((to-live.lean)*45-live.v*9)*dt;live.lean+=live.v*dt;
+  const soft=f&&!play&&!S.hold&&!S.done&&(S.stage===2||S.stage===3);
+  for(const b of P.branches){const n=b.a.length;b.live=lerp(b.live||0,soft&&n<b.max?1:0,1-Math.exp(-dt*3)); // 只有正在长的嫩梢跟着手动
+    for(const l of b.leaves)if(n>=l.at)l.age=Math.min(1,l.age+dt/2.4);}
+  for(const l of P.stemLeaves||[])if(P.stem.length>=l.at)l.age=Math.min(1,l.age+dt/2.4);
+}
+function chain(o,angles,len,sway){const pts=[o];let p=o;angles.forEach((a,i)=>{p=polar(p,a+sway((i+1)/angles.length),len);pts.push(p)});return pts}
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const norm=v=>{const m=Math.hypot(...v)||1;return[v[0]/m,v[1]/m,v[2]/m]};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dirOf=(th,z)=>norm([Math.sin(th),Math.cos(th),z]);
+let VIEW;
+function proj(p){ // 缓慢左右转动视角，让前后层次可见
+  const x=p[0]*VIEW.c+p[2]*VIEW.s, z=p[2]*VIEW.c-p[0]*VIEW.s, k=VIEW.f/(VIEW.f-z);
+  return{x:VIEW.ox+x*k,y:VIEW.oy-p[1]*k,z,k};
+}
+const rgba=(c,a,m=1)=>`rgba(${Math.min(255,c[0]*m)|0},${Math.min(255,c[1]*m)|0},${Math.min(255,c[2]*m)|0},${a})`;
+/* 六种叶形：细长尖叶、宽椭圆、水滴、卷叶、不规则、嫩叶  [长, 宽, 轮廓] */
+const SHAPES=[
+ [1.3,.13,t=>Math.pow(Math.sin(Math.PI*Math.pow(t,.7)),1.3)],
+ [.9,.4,t=>Math.pow(Math.sin(Math.PI*t),.65)],
+ [1,.32,t=>Math.sin(Math.PI*Math.pow(t,.55))*(1-t*.25)],
+ [1.15,.2,t=>Math.pow(Math.sin(Math.PI*t),.8)],
+ [1.05,.3,(t,u)=>Math.sin(Math.PI*Math.pow(t,.75))*(1+.24*Math.sin(t*13+u)+.12*Math.sin(t*23-u*2))],
+ [.75,.16,t=>Math.sin(Math.PI*Math.pow(t,.8))]];
+function blade(base,dir,L,Wd,shape,bend,twist,pal,alpha,lum,dots,list){
+  let side=cross(dir,[0,0,1]); if(Math.hypot(...side)<.15)side=cross(dir,[1,0,0]); side=norm(side);
+  const nor=norm(cross(side,dir)), N=14, mids=[], A=[], B=[], sides=[];
+  for(let i=0;i<=N;i++){const t=i/N, c=add(add(base,dir,L*t),nor,bend*L*t*t), a=twist*t+.55;
+    const w=add([side[0]*Math.cos(a),side[1]*Math.cos(a),side[2]*Math.cos(a)],nor,Math.sin(a));
+    const wa=Math.max(0,shape(t,0))*Wd, wb=Math.max(0,shape(t,2))*Wd*.86;
+    mids.push(proj(c));sides.push([c,w,wa]);A.push(proj(add(c,w,wa)));B.push(proj(add(c,w,-wb)));}
+  const z=mids[N>>1].z;
+  list.push({z,draw(){
+    const depth=clamp(.86+z/(VIEW.U*1.1),.55,1.18), m=lum*depth, al=alpha*clamp(.9+z/(VIEW.U*1.4),.6,1);
+    cx.beginPath();cx.moveTo(A[0].x,A[0].y);A.forEach(p=>cx.lineTo(p.x,p.y));for(let i=N;i>=0;i--)cx.lineTo(B[i].x,B[i].y);cx.closePath();
+    const g=cx.createLinearGradient(mids[0].x,mids[0].y,mids[N].x,mids[N].y);
+    g.addColorStop(0,rgba(pal[0],al,m));g.addColorStop(.55,rgba(pal[1],al*.82,m));g.addColorStop(1,rgba(pal[2],al*.92,m));
+    cx.fillStyle=g;cx.fill();
+    cx.lineWidth=.8;cx.strokeStyle=rgba(pal[2],.25+al*.45,m*1.15);cx.stroke();
+    // 一侧受光
+    cx.beginPath();cx.moveTo(mids[0].x,mids[0].y);A.forEach(p=>cx.lineTo(p.x,p.y));for(let i=N;i>=0;i--)cx.lineTo(mids[i].x,mids[i].y);cx.fillStyle=rgba(pal[2],.13*al,m);cx.fill();
+    cx.beginPath();mids.forEach((p,i)=>i?cx.lineTo(p.x,p.y):cx.moveTo(p.x,p.y));
+    for(let i=3;i<N-2;i+=3)for(const E of[A,B]){cx.moveTo(mids[i].x,mids[i].y);cx.quadraticCurveTo(lerp(mids[i+1].x,E[i+1].x,.4),lerp(mids[i+1].y,E[i+1].y,.4),lerp(mids[i].x,E[i+2].x,.85),lerp(mids[i].y,E[i+2].y,.85));}
+    cx.strokeStyle=rgba([255,250,240],.3*al);cx.stroke();
+    if(dots){cx.fillStyle=rgba(pal[2],.55*al,m*1.2);
+      for(const[t,u,r]of dots){const[c,w,wa]=sides[Math.round(t*N)],p=proj(add(c,w,u*wa));cx.fillRect(p.x,p.y,r,r);}}
+  }});
+}
+function limb(pts,w0,w1,c0,c1,list){ // 枝干：分段并按深度排序
+  const q=pts.map(proj);
+  for(let i=1;i<q.length;i++){const t=i/(q.length-1),w=lerp(w0,w1,t)*q[i].k,col=[0,1,2].map(j=>lerp(c0[j],c1[j],t));
+    list.push({z:(q[i-1].z+q[i].z)/2-.5,draw(){cx.lineCap='round';
+      cx.strokeStyle=rgba(col,.92);cx.lineWidth=w;cx.beginPath();cx.moveTo(q[i-1].x,q[i-1].y);cx.lineTo(q[i].x,q[i].y);cx.stroke();
+      cx.strokeStyle='rgba(235,240,255,.35)';cx.lineWidth=Math.max(.6,w*.18);cx.stroke();}});}
+}
+const SUB=3;
+function fair(a){ // 角度序列先柔化，再细分插值，得到连续圆滑的曲线
+  let v=a.slice();for(let k=0;k<3;k++)v=v.map((x,i)=>(v[Math.max(0,i-1)]+2*x+v[Math.min(v.length-1,i+1)])/4);
+  const out=[];v.forEach((x,i)=>{const prev=i?v[i-1]:x;for(let j=1;j<=SUB;j++)out.push(lerp(prev,x,j/SUB))});return out;
+}
+function crozier(start,th,z,size,coil,turn,pal,list,pinnae){ // 拳卷嫩梢：越往末端越紧
+  if(coil<.04||size<1)return;
+  const M=34,pts=[start];let a=th,pt=start;
+  for(let i=1;i<=M;i++){const t=i/M; a+=turn*coil*(.05+.37*t*t+.04*t); pt=add(pt,dirOf(a,z*(1-t)),size*(1-.72*t)); pts.push(pt);
+    if(pinnae&&i%5===1&&i<M-4){const out=dirOf(a-turn*1.5,z*.5+((i%2)?.35:-.35));
+      blade(pt,out,size*3.4*(1-t*.7),size*.75*(1-t*.6),SHAPES[2][2],.3,.4,pal,.72,1.08,null,list);}}
+  limb(pts,size*.55,size*.12,pal[1],pal[2],list);
+  const e=proj(pts.at(-1));list.push({z:e.z+1,draw(){cx.fillStyle=rgba(pal[2],.95);cx.beginPath();cx.arc(e.x,e.y,Math.max(1.5,size*.2*e.k),0,7);cx.fill();}});
+}
+function addLeaf(node,axis,l,list){
+  if(l.age<=0)return;const U=VIEW.U,[len,wid,shape]=SHAPES[l.type],k=smooth(l.age);
+  const d=norm([l.side*Math.cos(l.yaw)*.9+axis[0]*.4, l.pitch+axis[1]*.35+(1-k)*.9+wind(l.ph,.09), Math.sin(l.yaw)*1.1+wind(l.ph+2,.05)]);
+  const stalk=add(node,d,U*.022*k);limb([node,stalk],U*.004,U*.003,[150,160,220],[190,190,240],list);
+  const L=U*.105*l.size*len*k;
+  blade(stalk,d,L,U*.105*l.size*wid*k*(.5+.5*k),shape,l.bend,l.twist+(1-k)*1.6,PAL[l.pal],l.alpha,l.lum,l.dots,list);
+}
+const BLOOM=[[[232,48,128],[255,112,172],[255,214,232]],[[240,70,60],[255,128,96],[255,226,190]],[[206,60,220],[240,126,246],[255,222,255]]]; // 花色比叶色更鲜亮，一眼可辨
+function flower(at,axis,r,open,list,seed){
+  const C=BLOOM[P.color%BLOOM.length], o=smooth(open), c=proj(at), front=VIEW.U*.4;
+  const face=norm([axis[0]*.35,axis[1]*.35+.25,1]);                 // 花盘朝向观众
+  const u=norm(cross(face,[0,1,0])), v=norm(cross(face,u));
+  if(o>.05)list.push({z:c.z+front-2,draw(){const R=r*c.k*(1.2+.9*o),g=cx.createRadialGradient(c.x,c.y,0,c.x,c.y,R);
+    g.addColorStop(0,rgba(C[2],.55*o));g.addColorStop(.5,rgba(C[1],.22*o));g.addColorStop(1,rgba(C[1],0));
+    cx.fillStyle=g;cx.beginPath();cx.arc(c.x,c.y,R,0,7);cx.fill();}});
+  const petals=[];
+  for(const[n,len,off,lift]of[[P.petals+1,1,0,0],[P.petals,.62,.5,.35]])
+    for(let j=0;j<n;j++){const q=(j+off)/n*6.283+seed+wind(j+seed,.025);
+      const out=add([u[0]*Math.cos(q),u[1]*Math.cos(q),u[2]*Math.cos(q)],v,Math.sin(q));
+      const d=norm(add(add([0,.9*(1-o),0],out,.12+o),face,.15+lift*o+(1-o)*.3));   // 花苞合拢 → 花瓣打开
+      blade(at,d,r*len*(.62+.38*o),r*len*(.2+.2*o),SHAPES[1][2],-.22*(1-o)+.12*o,0,C,.97,len<1?1.2:1.05,null,petals);}
+  petals.sort((a,b)=>a.z-b.z).forEach((q,i)=>list.push({z:c.z+front+i*.01,draw:q.draw}));
+  if(o>.35)list.push({z:c.z+front+5,draw(){const R=r*c.k*o;cx.strokeStyle='#fff1a8';cx.lineWidth=1.5;cx.fillStyle='#ffd83d';
+    for(let j=0;j<9;j++){const q=j*.698+seed,x=c.x+Math.cos(q)*R*.3,y=c.y+Math.sin(q)*R*.24;cx.beginPath();cx.moveTo(c.x,c.y);cx.lineTo(x,y);cx.stroke();cx.beginPath();cx.arc(x,y,Math.max(1.5,R*.05),0,7);cx.fill();}
+    if(S.stage===4&&!S.done){cx.fillStyle='#fff6c8';for(let j=0;j<10;j++){const t=(T*.5+j*.1)%1,q=j*2.4+seed;cx.globalAlpha=1-t;cx.beginPath();cx.arc(c.x+Math.cos(q)*R*(.5+t),c.y+Math.sin(q)*R*(.5+t),2.2,0,7);cx.fill();}cx.globalAlpha=1;}}});
+}
+const BEND=1.9; // 主干跟随身体弯曲的强度：想更弯就调大
+const bendAt=t=>live.lean*BEND*Math.pow(clamp(t),.8);   // 根部几乎不动，越往上弯得越多
+function drawRoots(ox,oy,U){
+  const floor=H-14;
+  const taper=(pts,w0,w1,col)=>{for(let j=1;j<pts.length;j++){cx.strokeStyle=col;cx.lineWidth=Math.max(.6,lerp(w0,w1,j/(pts.length-1)));cx.beginPath();cx.moveTo(pts[j-1].x,pts[j-1].y);cx.lineTo(pts[j].x,pts[j].y);cx.stroke();}};
+  const walk=(from,angles,len)=>{const pts=[from];let q=from;angles.forEach(a=>{q=polar(q,Math.PI-a,len);q.y=Math.min(q.y,floor);pts.push(q)});return pts};
+  for(const r of P.roots){if(!r.a.length)continue;
+    const smoothA=r.a.map((a,j)=>(a+(r.a[j-1]??a)+(r.a[j+1]??a))/3);
+    const main=walk({x:ox,y:oy+U*(.035+r.y)},smoothA.map((a,j)=>a+wind(r.wob+j*.2,.012)),U*.026);
+    const scale=r.w*U/500, full=main.length-1, wAt=j=>lerp(scale,1,Math.pow(j/Math.max(full,6),.8));
+    for(const k of r.kids){ if(full<=k.at)continue;
+      const n=Math.min(k.n,full-k.at), base=r.a[k.at]+k.turn;
+      const kid=walk(main[k.at],Array.from({length:n},(_,j)=>clamp(base+k.bend*j*2+Math.sin(j*1.7+k.at)*.18,-1.6,1.6)),U*.017);
+      taper(kid,wAt(k.at)*.55,.6,'#d9d2ee');
+      if(n>2){const m=Math.floor(n/2);taper(walk(kid[m],[base+k.hair,base+k.hair*1.3],U*.012),1.1,.5,'#c3bcdc');}
+    }
+    for(let j=1;j<main.length;j++)taper([main[j-1],main[j]],wAt(j-1),wAt(j),'#f0eafc');
+    if(S.stage===1&&!S.hold&&r.a.length<r.max){const e=main.at(-1);cx.fillStyle='#bfffe6';cx.shadowColor='#8fffd8';cx.shadowBlur=14;cx.beginPath();cx.arc(e.x,e.y,3.2,0,7);cx.fill();cx.shadowBlur=0;}
+  }
+}
+const freeW=()=>2*Math.min(W/2-$('left').getBoundingClientRect().right,$('stages').getBoundingClientRect().left-W/2); // 左右两栏之间留给植物的宽度
+function scene(){
+  const ox=W/2,oy=H*.65,U=Math.min(H*.6,Math.max(freeW()*.78,W*.4)), yaw=Math.sin(T*.22)*.28;
+  VIEW={ox,oy,U,c:Math.cos(yaw),s:Math.sin(yaw),f:U*2.6};
+  const soil=cx.createLinearGradient(0,oy,0,H);soil.addColorStop(0,'#3a3038');soil.addColorStop(1,'#1d1a22');
+  cx.fillStyle=soil;cx.fillRect(0,oy,W,H-oy);
+  cx.fillStyle='#ffffff10';for(let i=0;i<120;i++){cx.beginPath();cx.arc((i*211.7)%W,oy+8+(i*67.3)%(H-oy-12),1+i%3,0,7);cx.fill();}
+  cx.lineCap=cx.lineJoin='round';
+  drawRoots(ox,oy,U);
+  const glow=S.stage===0?S.p:1;
+  cx.save();cx.translate(ox,oy+U*.035);cx.rotate(wind(2,.05)-.3);
+  cx.beginPath();cx.ellipse(0,0,U*.033,U*.023,0,0,7);const gr=cx.createRadialGradient(-4,-4,2,0,0,U*.04);gr.addColorStop(0,'#f8dfa6');gr.addColorStop(1,'#9a6b3f');
+  cx.fillStyle=gr;cx.shadowColor='#ffe2a0';cx.shadowBlur=12+26*glow;cx.fill();cx.shadowBlur=0;cx.restore();
+  const n=P.stem.length;if(!n)return;
+  const list=[], seg=U*.0202/SUB, ang=fair(P.stem), zs=fair(P.stemZ), fine=[[0,0,0]], axes=[[0,1,0]], stem=[[0,0,0]];
+  ang.forEach((q,i)=>{const t=(i+1)/(44*SUB);
+    const d=dirOf(q+curveAt((i+1)/ang.length)+bendAt((i+1)/ang.length)+wind(t*2.4,.05*t),zs[i]);fine.push(add(fine[i],d,seg));
+    if((i+1)%SUB===0){stem.push(fine.at(-1));axes.push(d);}});
+  limb(fine,U*(.009+.016*n/44),U*.004,[70,100,180],[170,150,235],list);
+  for(const b of P.branches){if(!b.a.length||b.at>n)continue;
+    const hs=fair(b.a.map(q=>q.h)),cs=fair(b.a.map(q=>q.c)),z=fair(b.a.map(q=>q.z)),pts=[stem[b.at]],ax=[],N=hs.length,TIP=4*SUB;
+    const lw=play||!arms?0:b.live||0, hand=arms&&arms[b.s]; let last=0,turn=0;
+    hs.forEach((h,i)=>{const t=(i+1)/(b.max*SUB),m=i/SUB;let c=cs[i];
+      const w=lw*smooth((i-(N-1-TIP))/TIP); if(w>0){h=lerp(h,hand.th,w);c=lerp(c,hand.curl,w);}
+      turn+=c*.2/SUB;
+      // 柔软的弧线：基部贴着主干向上抽出 → 中段向外舒展 → 末梢自然下垂或上翘
+      const arcs=-b.arc*(1-t)*(1-t)+b.sag*t*t*(1-c)+Math.sin(t*5+b.wob)*.16;
+      const reach=(1.55-c*.85)*(b.fern||b.crown?1:1.15)*(.72+.42*Math.sin(h));   // 伸直→长而舒展；弯曲→短而卷
+      last=b.s*(h+(b.crown?0:b.lift*.35)+arcs-turn)+Math.sin(m*.6+b.wob)*.05
+        +curveAt(b.at/n)*.5+bendAt(b.at/n)*.75+wind(b.wob-t*1.6,.13*Math.pow(t,1.4));const d=dirOf(last,z[i]*.6);
+      pts.push(add(pts[i],d,U*.021/SUB*b.len*reach*(b.crown?.8:1)));if((i+1)%SUB===0)ax.push(d);});
+    const node=j=>pts[j*SUB], pal=b.fern?PAL[b.pal]:PAL[b.leaves.at(-1).pal];
+    limb(pts,U*(b.fern?.006:.0095),U*.002,[88,110,190],pal[1],list);
+    for(const l of b.leaves){if(b.a.length<l.at)continue;const j=Math.min(Math.floor(l.at),ax.length);const c=b.a[j-1].c;addLeaf(node(j),ax[j-1],c>.45?{...l,type:3,bend:.7,twist:2.4,size:l.size*.85}:{...l,size:l.size*(1.3-c*.5)},list);}
+    // 生长中的嫩梢卷着，长成后舒展；弯着手臂长出的枝条保持卷曲
+    const young=1-b.a.length/b.max, coil=b.fern?clamp(.45+b.c*.6-P.open*.1+wind(b.wob,.03)):clamp(Math.max(young,b.c*1.15,.06));
+    const blooms=S.stage>=3&&!b.fern&&(b.crown?b.a.length>5:b.a.length>3&&Math.floor(b.wob*10)%2===0);
+    if(blooms)flower(pts[coil<.5?pts.length-1:Math.round(pts.length*.55)],ax.at(-1),U*(b.crown?.085:.07)*b.len,P.open,list,b.wob);
+    if(!blooms||coil>=.5)crozier(pts.at(-1),last,z.at(-1),U*(b.fern?.0135:.009)*b.len,coil,b.s,pal,list,b.fern);
+  }
+  for(const l of P.stemLeaves||[])if(n>=l.at){const j=Math.floor(l.at);addLeaf(stem[j],axes[j],l,list);}
+  if(n>3&&n<16){const c=stem[Math.min(5,n)],k=1-clamp((n-10)/6);
+    for(const q of[-1,1])blade(c,norm([q,.35+wind(q,.08),.3*q]),U*.085*k,U*.032*k,SHAPES[1][2],.25,.2,PAL[4],.85,1,null,list);}
+  const top=stem[n],ta=axes[n];
+  if(n>3)for(const q of[-1,1])blade(top,norm([ta[0]+q*.5,ta[1],q*.3]),U*.06*clamp(n/10),U*.014,SHAPES[5][2],.3,.6,PAL[0],.85,1.1,null,list);
+  if(n>5&&S.stage<3)crozier(top,ang.at(-1)+curveAt(1)+bendAt(1),0,U*.012*clamp(n/20),1-P.open,P.dir<0?-1:1,PAL[0],list,true);
+  if(S.stage>=3)flower(top,ta,U*.135,P.open,list,.3);
+  P.marks.forEach((j,k)=>{if(!k||k===4||!stem[j])return;const q=proj(stem[j]);list.push({z:1e5,draw(){ // 茎上的生长刻度
+    cx.beginPath();cx.arc(q.x,q.y,9,0,7);cx.fillStyle='#10161acc';cx.fill();cx.strokeStyle='#8ff5d8';cx.lineWidth=1.5;cx.stroke();
+    cx.fillStyle='#eafff8';cx.font='bold 12px sans-serif';cx.textAlign='center';cx.fillText(k+1,q.x,q.y+4);}});});
+  list.sort((a,b)=>a.z-b.z).forEach(o=>o.draw());
+}
+/* ========== 观察与发现 ========== */
+function findings(){
+  const lean=P.ep.length?'主干：'+P.ep.map((e,i)=>(i?'再':'先')+(e.d<0?'向左':'向右')).join('，'):'主干：没有明显偏向一侧';
+  const say=(g,s)=>{const q=P.branches.filter(b=>b.s===s&&!b.crown).flatMap(b=>b.a.filter(a=>a.g===g));if(q.length<3)return'';
+    const h=q.reduce((t,a)=>t+a.h,0)/q.length,c=q.reduce((t,a)=>t+a.c,0)/q.length;
+    return(s<0?'左枝':'右枝')+(h<.9?'上扬':h>1.7?'下垂':'平展')+(c>.4?'又卷曲':'');};
+  const part=[2,3].map(g=>{const t=[say(g,-1),say(g,1)].filter(Boolean).join('、');return t&&`${STAGES[g].name}时长的${t}`;}).filter(Boolean);
+  return[lean,...part].join('；')+'。';
+}
+/* 右侧阶段栏：名称 + 该阶段结束时的照片 */
+const rows=STAGES.map((s,i)=>{const li=document.createElement('li');
+  li.innerHTML=`<div class="tag">0${i+1} ${s.name}<i></i></div><div class="ph"><span></span><canvas width="440" height="440"></canvas></div>`;
+  $('stages').append(li);return{li,bar:li.querySelector('i'),txt:li.querySelector('span'),cv:li.querySelector('canvas')};});
+function drawStages(){
+  rows.forEach((r,i)=>{const cur=S.stage===i&&!S.done,shot=!!S.shots[i];
+    const cls=(cur?'cur ':S.stage>i||S.done?'done ':'')+(shot?'shot':'');if(r.li.className!==cls)r.li.className=cls;
+    r.bar.style.width=(cur?S.p*100:0)+'%';const t=cur&&!shot?'正在长':'';if(r.txt.textContent!==t)r.txt.textContent=t;});
+}
+function takeShot(dt){ // 阶段结束的瞬间拍一张；停下来观察的头 3 秒里继续更新，等叶子完全展开
+  if(S.snap<0||play)return;
+  if(!S.shots[S.snap]||S.hold&&S.snapT<3){S.snapT+=dt;grab(440,440,rows[S.snap].cv);S.shots[S.snap]=true;}
+  if(S.go){S.go=false;next();}
+}
+const poses=[1,2,3,4].map(()=>{const c=document.createElement('canvas');c.width=152;c.height=213;$('mem').append(c);return c;});
+function drawMemory(){
+  $('mem').classList.toggle('has',P.mem.some((m,k)=>k&&m));
+  poses.forEach((el,j)=>{const k=j+1,m=P.mem[k],g=el.getContext('2d'),u=2,w=152,h=213;
+    el.style.visibility=m?'visible':'hidden';if(!m)return;
+    el.className=(play?play.stage:S.stage)===k&&!S.done?'on':'';
+    const lean=m.lean/m.n,ox=w/2,hip={x:ox,y:h*.61},sh=polar(hip,lean*1.6,26*u);
+    g.clearRect(0,0,w,h);g.strokeStyle='#bff5e6';g.lineWidth=3*u;g.lineCap='round';g.beginPath();
+    g.moveTo(hip.x-10*u,hip.y+22*u);g.lineTo(hip.x,hip.y);g.lineTo(hip.x+10*u,hip.y+22*u);g.moveTo(hip.x,hip.y);g.lineTo(sh.x,sh.y);
+    for(const[a,d]of[[m.l,-1],[m.r,1]]){const e=polar({x:sh.x+d*5*u,y:sh.y},Math.atan2(a[0],a[1]),22*u);g.moveTo(sh.x,sh.y);g.lineTo(sh.x+d*5*u,sh.y);g.lineTo(e.x,e.y);}
+    g.stroke();const head=polar(sh,lean*1.6,10*u);g.beginPath();g.arc(head.x,head.y,6*u,0,7);g.stroke();
+    g.fillStyle='#eafff8';g.textAlign='center';g.font='26px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif';g.fillText(`${k+1} ${STAGES[k].name.slice(0,2)}`,ox,h-10);
+  });
+}
+function replay(){ // 按刚才的过程重新长一遍
+  if(play){P=play.real;play=null;return;}
+  if(hist.length>1&&(S.hold||S.done))play={real:P,i:0,stage:1};
+}
+let galSig='';
+function drawGallery(){ // 左侧放得下几张就显示最近几张
+  const el=$('gal'),w=(el.clientWidth-18)/4,rowsFit=Math.floor((el.clientHeight+6)/(w*1.225+6)),show=rowsFit>0?gallery.slice(-rowsFit*4):[];
+  const sig=show.map(q=>q.no).join();if(sig===galSig)return;galSig=sig;
+  el.replaceChildren(...show.map(q=>{const f=document.createElement('figure'),c=document.createElement('figcaption');c.textContent=`第${q.no}位`;f.append(q.img,c);return f;}));
+}
+function grab(wd,ht,t=document.createElement('canvas')){t.width=wd;t.height=ht;
+  const h=H*.98,sw=h*wd/ht;t.getContext('2d').drawImage(cv,(W/2-sw/2)*DPR,H*.01*DPR,sw*DPR,h*DPR,0,0,wd,ht);return t;}
+function snapshot(){frames.push(grab(360,441));
+  gallery.push({img:grab(200,245),no:student,frames});if(gallery.length>6)gallery.shift();}
+let cmpT=0;
+function fillPick(el,idx){el.innerHTML=gallery.map((g,i)=>`<option value="${i}">第${g.no}位同学</option>`).join('');el.value=Math.max(0,idx);}
+function compare(){
+  const box=$('cmp');
+  if(box.style.display==='flex'){box.style.display='none';return;}
+  if(!gallery.length){$('hint').textContent='先完成一株植物，才能回看和对比';return;}
+  fillPick($('pa'),gallery.length-2);fillPick($('pb'),gallery.length-1);cmpT=0;box.style.display='flex';
+}
+function drawCompare(dt){
+  if($('cmp').style.display!=='flex')return;
+  cmpT+=dt*5;const list=['pa','pb'].map(id=>gallery[+$(id).value]), len=Math.max(...list.map(g=>g.frames.length));
+  if(cmpT>len+14)cmpT=0;
+  list.forEach((g,i)=>{const c=$('c'+i).getContext('2d');c.drawImage(g.frames[Math.min(Math.floor(cmpT),g.frames.length-1)],0,0);});
+}
+/* ========== 从骨架提取动作特征 ========== */
+function angle(a,b,c){const u=[a.x-b.x,a.y-b.y,a.z-b.z],v=[c.x-b.x,c.y-b.y,c.z-b.z];
+  const d=(u[0]*v[0]+u[1]*v[1]+u[2]*v[2])/(Math.hypot(...u)*Math.hypot(...v)||1);return Math.acos(clamp(d,-1,1))*180/Math.PI}
+const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+let why='';
+function features(w,img,aspect){
+  const see=i=>img[i].visibility??1;
+  if(Math.min(see(11),see(12))<.35||Math.max(see(23),see(24))<.3){why='看到人了，但看不清肩膀或胯部：请后退一点，面向摄像头';return null;}
+  const knees=[];
+  for(const[h,k,a]of[[23,25,27],[24,26,28]]){
+    if(see(k)<=.35)continue;
+    if(see(a)>.2)knees.push(angle(w[h],w[k],w[a]));
+    else{const t=Math.acos(clamp((w[k].y-w[h].y)/(dist(w[h],w[k])||1),-1,1))*180/Math.PI;knees.push(clamp(180-1.3*t,60,180));} // 脚踝看不清时看大腿抬起程度
+  }
+  if(!knees.length){why='看不到膝盖：请后退一步，或把摄像头调低一些';return null;}
+  why='';
+  const sh=mid(w[11],w[12]),sw=Math.max(dist(w[11],w[12]),.15),is=mid(img[11],img[12]),ih=mid(img[23],img[24]);
+  // 画面是镜像的：学生的左手控制屏幕左侧枝条
+  const arm=(s,e,h)=>({th:Math.atan2(-(img[h].x-img[s].x)*aspect,img[s].y-img[h].y),curl:clamp((180-angle(w[s],w[e],w[h]))/130),wy:(sh.y-w[h].y)/sw});
+  return{knee:knees.reduce((a,b)=>a+b)/knees.length,
+    lean:Math.atan2(-(is.x-ih.x)*aspect,Math.max(ih.y-is.y,.02)),L:arm(11,13,15),R:arm(12,14,16)};
+}
+function mainPerson(list){ // 画面里有多人时，选最靠中间、离得最近的那位
+  let best=0,score=-1e9;list.forEach((p,i)=>{const x=(p[11].x+p[12].x+p[23].x+p[24].x)/4,size=Math.abs((p[23].y+p[24].y)-(p[11].y+p[12].y))/2,v=size-Math.abs(x-.5)*.6;if(v>score){score=v;best=i}});return best;
+}
+const video=$('v'),sk=$('sk'),skx=sk.getContext('2d');
+let landmarker=null,mode='idle',raw=null,sm=null,lastSeen=0,lastVideo=-1;
+const VER='0.10.14';
+async function startCamera(){
+  $('go').disabled=true;
+  try{
+    $('msg').textContent='正在打开摄像头……';
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480},audio:false});
+    video.srcObject=stream;await video.play();
+    $('msg').textContent='正在下载姿态识别模型（首次需要联网，请稍候）……';
+    const base=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
+    const v=await import(base+'/vision_bundle.mjs');
+    const files=await v.FilesetResolver.forVisionTasks(base+'/wasm');
+    const make=d=>v.PoseLandmarker.createFromOptions(files,{baseOptions:{delegate:d,
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'},runningMode:'VIDEO',numPoses:3});
+    landmarker=await make('GPU').catch(()=>make('CPU'));
+    mode='camera';$('start').style.display='none';$('cam').style.display='block';
+  }catch(e){
+    console.error(e);$('go').disabled=false;
+    $('msg').textContent=e.name==='NotAllowedError'?'摄像头权限被拒绝（如果是在聊天预览窗口里打开的，请下载后直接用浏览器打开）：请点地址栏的摄像头图标，选择“允许”后重试。':
+      e.name==='NotFoundError'?'没有找到摄像头，请检查是否已连接。':'启动失败：'+e.message+'（请检查网络能否访问 jsdelivr 和 Google 存储，并使用 Chrome 或 Edge）';
+  }
+}
+function detect(now){
+  if(video.readyState<2||video.currentTime===lastVideo)return;
+  lastVideo=video.currentTime;
+  let r;try{r=landmarker.detectForVideo(video,now)}catch(e){console.error(e);why='识别出错，请刷新页面重试';return;}
+  if(sk.width!==video.videoWidth){sk.width=video.videoWidth;sk.height=video.videoHeight;}
+  skx.clearRect(0,0,sk.width,sk.height);
+  raw=null;
+  if(!r.landmarks?.length)why='没有检测到人：请开灯、避免背光，站到画面中间';
+  else{
+    const idx=mainPerson(r.landmarks),p=r.landmarks[idx];
+    raw=features(r.worldLandmarks[idx],p,video.videoWidth/video.videoHeight);
+    skx.strokeStyle='#8ff5d8';skx.lineWidth=5;
+    for(const[a,b]of[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]]){
+      skx.beginPath();skx.moveTo(p[a].x*sk.width,p[a].y*sk.height);skx.lineTo(p[b].x*sk.width,p[b].y*sk.height);skx.stroke();}
+  }
+  if(raw){lastSeen=now;if(!sm)sm=structuredClone(raw);else{sm.knee=lerp(sm.knee,raw.knee,.4);sm.lean=lerp(sm.lean,raw.lean,.3);
+    for(const s of['L','R']){const a=sm[s],b=raw[s];a.th+=Math.atan2(Math.sin(b.th-a.th),Math.cos(b.th-a.th))*.35;a.curl=lerp(a.curl,b.curl,.35);a.wy=lerp(a.wy,b.wy,.4);}}}
+  else if(now-lastSeen>600)sm=null;   // 短暂丢失时沿用上一帧
+}
+
+
+let lastUI='';
+function ui(f,note){
+  const s=STAGES[S.stage];let title,action,fact='';
+  if(S.done){title=`第${student}位同学的植物`;action='找一找：它身上哪些地方是你的动作留下的？';fact=S.reveal?findings():'先自己说一说，老师可点左下角“揭晓”“回放”“两株对比”。蹲下 4 秒换下一位。';}
+  else if(S.hold){title=`停下来看一看 · ${s.name}`;action=gallery.length?s.ask:s.ask1||s.ask;fact=S.reveal&&S.stage>1?findings():'先观察、先猜，再点“继续”。';}
+  else{title=`0${S.stage+1} ${s.name}`;action=s.act;fact=S.stage>2?'长过的部分不会消失，换个动作试试看。':'';}
+  const waiting=!S.done&&!S.hold&&f&&!(S.rate>0)?s.wait:'';
+  const hint=(!f?note||why||'请站到画面中间，保证全身入镜':waiting||note);
+  const sig=title+action+fact+hint;
+  if(sig!==lastUI){lastUI=sig;$('title').textContent=title;$('action').textContent=action;$('fact').textContent=fact;$('hint').textContent=hint;}
+  $('fill').style.width=(S.done?S.reset/4:S.p)*100+'%';
+}
+/* ========== 键盘演示 ========== */
+const A=(th,wy,curl=0)=>({th,wy,curl});
+const PRESET=[null,
+ {knee:70,L:A(-2.9,-1.5,.5),R:A(2.9,-1.5,.5)}, {knee:175,L:A(-2.3,-1.6),R:A(2.3,-1.6)},
+ {knee:175,L:A(-1.4,0),R:A(1.4,0)}, {knee:175,L:A(-.7,.6,.7),R:A(1.8,-.6,.1)}, {knee:175,L:A(-.5,1.6),R:A(.5,1.6)}];
+let pose=1,leanKey=0;
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(play&&k!=='v'&&k!=='p'&&k!=='f'&&k!=='c'){P=play.real;play=null;}
+  if(e.code==='Space'){e.preventDefault();if(mode!=='idle')skip();}
+  else if(e.key==='Enter'){if(S.hold){e.preventDefault();S.reveal=false;next();}}
+  else if(k==='p')replay();
+  else if(k==='v')compare();
+  else if(k==='t')S.reveal=!S.reveal;
+  else if(k==='r')restart();
+  else if(k==='f'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}
+  else if(k==='c'){if(mode==='camera')$('cam').style.display=$('cam').style.display==='none'?'block':'none';}
+  else if(/^[1-5]$/.test(k))pose=+k;
+  else if(e.key==='ArrowLeft')leanKey=-.4;else if(e.key==='ArrowRight')leanKey=.4;
+});
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{b.blur();dispatchEvent(new KeyboardEvent('keydown',{key:b.dataset.k}))});
+addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))leanKey=0});
+function begin(){waitPause=$('pause').checked;restart();document.activeElement.blur()}
+$('go').onclick=()=>{begin();startCamera()};
+$('demo').onclick=()=>{begin();mode='demo';$('start').style.display='none'};
+let prev=performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min((now-prev)/1000,.1);prev=now;T+=dt;
+  if(mode==='camera')detect(now);
+  const f=mode==='camera'?sm:mode==='demo'?{...PRESET[pose],lean:leanKey}:null;
+  if(play){play.i+=dt*8;const h=hist[Math.floor(play.i)];
+    if(h){if(play.at!==Math.floor(play.i)){play.at=Math.floor(play.i);P=structuredClone(h.P);play.stage=h.stage;}}else{P=play.real;play=null;}}
+  else if(mode!=='idle'&&$('cmp').style.display!=='flex'){step(dt,f);
+    if(!S.hold&&S.stage>0&&!hist.done&&(histT+=dt)>.5){histT=0;hist.push({P:structuredClone(P),stage:S.stage});}
+    if(S.done&&!hist.done){hist.push({P:structuredClone(P),stage:4});hist.done=true;}}
+  follow(dt,f);
+  const bg=cx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#141618');bg.addColorStop(1,'#34383b');cx.fillStyle=bg;cx.fillRect(0,0,W,H);
+  scene();takeShot(dt);
+  if(!play&&mode!=='idle'&&!S.done&&!S.hold&&(S.stage>0||S.p>0)&&(frameT+=dt)>1){frameT=0;frames.push(grab(360,441));}
+  drawCompare(dt);
+  if(S.done&&!S.saved){snapshot();S.saved=true;}
+  drawMemory();drawGallery();drawStages();
+  ui(f,mode==='demo'?'演示模式：数字 1–5 换姿势，按住 ← → 倾斜':'');
+}
+requestAnimationFrame(frame);
+addEventListener('error',e=>{$('hint').textContent='程序出错：'+e.message});
+</script>
+</body>
+</html>
