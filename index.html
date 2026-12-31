@@ -52,31 +52,57 @@ label{font-size:15px;opacity:.85}
 #cmp .pair{display:flex;gap:2vw}#cmp .pair>div{display:flex;flex-direction:column;align-items:center;gap:8px}
 #cmp canvas{width:min(46vw,54vh);height:auto;border:1px solid #5fd8c955;border-radius:14px}
 #cmp select{font:inherit;font-size:17px;padding:5px 12px;border-radius:8px}
+
+button:disabled{opacity:.55;cursor:wait}
+#start{overflow-y:auto;-webkit-overflow-scrolling:touch}
+#msg{font-size:clamp(14px,1.3vw,18px);line-height:1.5;overflow-wrap:anywhere}
+#touchDemo{display:none;flex-wrap:wrap;gap:6px;width:min(440px,100%);background:#0e1213e8;border:1px solid #5fd8c944;border-radius:12px;padding:8px}
+#touchDemo button{font-size:13px;padding:9px 12px;touch-action:manipulation}
+#touchDemo button[aria-pressed="true"]{background:#b5f5df}
+#bar2 button{touch-action:manipulation}
+#bar2{flex-wrap:wrap;max-width:min(45vw,490px)}
+@media (pointer:coarse){
+  #start{gap:12px;padding:16px}
+  #start .shortcuts{display:none}
+  #left{gap:7px}
+  #bar2 button{min-height:38px;padding:7px 12px}
+  #touchDemo button{min-height:38px}
+  #cmp{overflow:auto}
+}
+@media (max-height:550px){
+  #start{justify-content:flex-start}
+  #start h1{font-size:27px}
+  #start p{line-height:1.45}
+}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="left">
-  <div id="cam"><video id="v" playsinline muted></video><canvas id="sk"></canvas></div>
+  <div id="cam"><video id="v" playsinline webkit-playsinline muted autoplay></video><canvas id="sk"></canvas></div>
   <div id="guide"><div id="title"></div><div id="action"></div><div id="bar"><div id="fill"></div></div><div id="hint"></div><div id="fact"></div></div>
   <div id="mem"></div>
   <div id="gal"></div>
-  <div id="bar2"><button data-k="Enter">继续</button><button data-k="t">揭晓</button><button data-k="p">回放</button><button data-k="v">两株对比</button><button data-k="r">下一位</button></div>
+  <div id="bar2"><button data-k="Enter">继续</button><button data-k="t">揭晓</button><button data-k="p">回放</button><button data-k="v">两株对比</button><button data-k="r">下一位</button><button data-k=" ">跳过</button><button data-k="c" id="cameraToggle">摄像头</button></div>
+  <div id="touchDemo" aria-label="演示动作"><button data-pose="1">蹲下</button><button data-pose="2">站起</button><button data-pose="3">展臂</button><button data-pose="4">自由生长</button><button data-pose="5">举手</button><button data-lean="-0.4">左倾</button><button data-lean="0">居中</button><button data-lean="0.4">右倾</button></div>
 </div>
 <ol id="stages"></ol>
 <div id="cmp"><h2>看看它们是怎样长大的</h2><div class="pair"><div><select id="pa"></select><canvas id="c0" width="360" height="441"></canvas></div><div><select id="pb"></select><canvas id="c1" width="360" height="441"></canvas></div></div><button data-k="v">关闭</button></div>
 <div id="start">
   <h1>我是一颗种子</h1>
   <p>一次一位同学。摄像头放在腰部高度，距离约 2.5～3 米，保证蹲下和举手时全身都在画面里。<br>画面只在本机识别，本程序不录制、不上传。</p>
-  <label><input type="checkbox" id="pause" checked> 每个阶段结束时停下来观察（按回车继续）</label>
+  <label><input type="checkbox" id="pause" checked> 每个阶段结束时停下来观察（点击“继续”或按回车）</label>
   <button id="go">开启摄像头</button>
-  <button id="demo" class="alt">无摄像头演示（键盘操作）</button>
-  <div id="msg"></div>
-  <p style="font-size:13px">老师快捷键：回车 继续　T 揭晓观察结果　P 回放生长过程　V 两株对比　R 重新开始　空格 跳到下一阶段　F 全屏　C 显示/隐藏摄像头小窗</p>
+  <button id="demo" class="alt">无摄像头演示（触屏 / 键盘）</button>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <p class="shortcuts" style="font-size:13px">老师快捷键：回车 继续　T 揭晓观察结果　P 回放生长过程　V 两株对比　R 重新开始　空格 跳到下一阶段　F 全屏　C 显示/隐藏摄像头小窗</p>
 </div>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
+const copyData=typeof structuredClone==='function'?v=>structuredClone(v):v=>JSON.parse(JSON.stringify(v));
+if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{value:function(i){i=Math.trunc(i)||0;return this[i<0?this.length+i:i]},configurable:true,writable:true});
+const isTablet= /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
@@ -493,30 +519,63 @@ function mainPerson(list){ // 画面里有多人时，选最靠中间、离得�
 }
 const video=$('v'),sk=$('sk'),skx=sk.getContext('2d');
 let landmarker=null,mode='idle',raw=null,sm=null,lastSeen=0,lastVideo=-1;
-const VER='0.10.14';
+// 同源部署：把固定版本的 JS、WASM 和原 Full 模型放在网页旁边。
+const base=new URL('./mediapipe/',document.baseURI);
+let cameraStream=null,booting=false,lastDetect=-Infinity;
+function stopCamera(){
+  if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}
+  video.pause();video.srcObject=null;
+  if(landmarker){try{landmarker.close();}catch(e){console.warn(e);}landmarker=null;}
+  raw=null;sm=null;lastSeen=0;lastVideo=-1;lastDetect=-Infinity;
+}
+function timeout(promise,ms,label,dispose){
+  let timer,expired=false;
+  const monitored=Promise.resolve(promise).then(x=>{if(expired&&dispose)dispose(x);return x;});
+  return Promise.race([monitored,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new Error(label+'超时'));},ms);})]).finally(()=>clearTimeout(timer));
+}
 async function startCamera(){
-  $('go').disabled=true;
+  if(booting)return;
+  booting=true;
+  $('go').disabled=true;$('demo').disabled=true;
+  let phase='摄像头', cameraError=false;
   try{
+    if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw new Error('请通过 HTTPS 网页或 localhost 打开，浏览器不允许在当前地址使用摄像头。');
     $('msg').textContent='正在打开摄像头……';
-    const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480},audio:false});
-    video.srcObject=stream;await video.play();
-    $('msg').textContent='正在下载姿态识别模型（首次需要联网，请稍候）……';
-    const base=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
-    const v=await import(base+'/vision_bundle.mjs');
-    const files=await v.FilesetResolver.forVisionTasks(base+'/wasm');
-    const make=d=>v.PoseLandmarker.createFromOptions(files,{baseOptions:{delegate:d,
-      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'},runningMode:'VIDEO',numPoses:3});
-    landmarker=await make('GPU').catch(()=>make('CPU'));
+    cameraStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:{ideal:'user'}},audio:false}).catch(e=>{cameraError=true;throw e});
+    video.muted=true;video.srcObject=cameraStream;
+    await timeout(video.play(),15000,'摄像头播放');
+    phase='识别程序';
+    $('msg').textContent='正在加载人体识别程序……';
+    const v=await timeout(import(new URL('vision_bundle.mjs',base).href),45000,'识别程序加载');
+    phase='WASM 运行组件';
+    $('msg').textContent='正在准备 AI 运行组件……';
+    const files=await timeout(v.FilesetResolver.forVisionTasks(new URL('wasm',base).href),45000,'运行组件加载');
+    phase='人体姿态模型';
+    const modelUrl=new URL('pose_landmarker_full.task',base).href;
+    $('msg').textContent='正在读取人体姿态模型……';
+    const response=await timeout(fetch(modelUrl),45000,'模型下载');
+    if(!response.ok)throw new Error('模型文件读取失败（HTTP '+response.status+'）');
+    const model=new Uint8Array(await timeout(response.arrayBuffer(),45000,'模型读取'));
+    const make=delegate=>timeout(v.PoseLandmarker.createFromOptions(files,{baseOptions:{delegate,modelAssetBuffer:model.slice()},runningMode:'VIDEO',numPoses:3}),45000,delegate+' 初始化',x=>x.close());
+    const order=isTablet?['CPU','GPU']:['GPU','CPU'];
+    let errors=[];
+    for(const delegate of order){
+      $('msg').textContent='正在初始化 '+delegate+' 人体识别……';
+      try{landmarker=await make(delegate);break;}catch(e){errors.push(delegate+': '+e.message);console.warn(e);}
+    }
+    if(!landmarker)throw new Error(errors.join('；'));
     mode='camera';$('start').style.display='none';$('cam').style.display='block';
+    $('touchDemo').style.display='none';$('cameraToggle').hidden=false;$('msg').textContent='';
   }catch(e){
-    console.error(e);$('go').disabled=false;
-    $('msg').textContent=e.name==='NotAllowedError'?'摄像头权限被拒绝（如果是在聊天预览窗口里打开的，请下载后直接用浏览器打开）：请点地址栏的摄像头图标，选择“允许”后重试。':
-      e.name==='NotFoundError'?'没有找到摄像头，请检查是否已连接。':'启动失败：'+e.message+'（请检查网络能否访问 jsdelivr 和 Google 存储，并使用 Chrome 或 Edge）';
-  }
+    console.error(e);stopCamera();mode='idle';
+    $('msg').textContent=cameraError&&e.name==='NotAllowedError'?'摄像头权限被拒绝，请在浏览器设置中允许本站使用摄像头，再重试。':
+      cameraError&&e.name==='NotFoundError'?'没有找到摄像头，请检查设备。':
+      phase+'启动失败：'+e.message+'。请确认已上传完整 mediapipe 文件夹，网址使用 HTTPS；必要时刷新后重试，或切换 Safari。';
+  }finally{booting=false;$('go').disabled=false;$('demo').disabled=false;}
 }
 function detect(now){
-  if(video.readyState<2||video.currentTime===lastVideo)return;
-  lastVideo=video.currentTime;
+  if(video.readyState<2||video.currentTime===lastVideo||(isTablet&&now-lastDetect<55))return;
+  lastDetect=now;lastVideo=video.currentTime;
   let r;try{r=landmarker.detectForVideo(video,now)}catch(e){console.error(e);why='识别出错，请刷新页面重试';return;}
   if(sk.width!==video.videoWidth){sk.width=video.videoWidth;sk.height=video.videoHeight;}
   skx.clearRect(0,0,sk.width,sk.height);
@@ -529,7 +588,7 @@ function detect(now){
     for(const[a,b]of[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]]){
       skx.beginPath();skx.moveTo(p[a].x*sk.width,p[a].y*sk.height);skx.lineTo(p[b].x*sk.width,p[b].y*sk.height);skx.stroke();}
   }
-  if(raw){lastSeen=now;if(!sm)sm=structuredClone(raw);else{sm.knee=lerp(sm.knee,raw.knee,.4);sm.lean=lerp(sm.lean,raw.lean,.3);
+  if(raw){lastSeen=now;if(!sm)sm=copyData(raw);else{sm.knee=lerp(sm.knee,raw.knee,.4);sm.lean=lerp(sm.lean,raw.lean,.3);
     for(const s of['L','R']){const a=sm[s],b=raw[s];a.th+=Math.atan2(Math.sin(b.th-a.th),Math.cos(b.th-a.th))*.35;a.curl=lerp(a.curl,b.curl,.35);a.wy=lerp(a.wy,b.wy,.4);}}}
   else if(now-lastSeen>600)sm=null;   // 短暂丢失时沿用上一帧
 }
@@ -556,22 +615,26 @@ let pose=1,leanKey=0;
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(play&&k!=='v'&&k!=='p'&&k!=='f'&&k!=='c'){P=play.real;play=null;}
-  if(e.code==='Space'){e.preventDefault();if(mode!=='idle')skip();}
+  if(e.code==='Space'||e.key===' '){e.preventDefault();if(mode!=='idle')skip();}
   else if(e.key==='Enter'){if(S.hold){e.preventDefault();S.reveal=false;next();}}
   else if(k==='p')replay();
   else if(k==='v')compare();
   else if(k==='t')S.reveal=!S.reveal;
   else if(k==='r')restart();
-  else if(k==='f'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}
+  else if(k==='f'){const el=document.documentElement;if(document.fullscreenElement)document.exitFullscreen?.();else if(el.requestFullscreen)el.requestFullscreen().catch(()=>{});}
   else if(k==='c'){if(mode==='camera')$('cam').style.display=$('cam').style.display==='none'?'block':'none';}
-  else if(/^[1-5]$/.test(k))pose=+k;
+  else if(/^[1-5]$/.test(k)){pose=+k;updatePoseButtons();}
   else if(e.key==='ArrowLeft')leanKey=-.4;else if(e.key==='ArrowRight')leanKey=.4;
 });
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{b.blur();dispatchEvent(new KeyboardEvent('keydown',{key:b.dataset.k}))});
 addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))leanKey=0});
+function updatePoseButtons(){document.querySelectorAll('[data-pose]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.pose===pose)));}
+document.querySelectorAll('[data-pose]').forEach(b=>b.onclick=()=>{pose=+b.dataset.pose;updatePoseButtons();});
+document.querySelectorAll('[data-lean]').forEach(b=>b.onclick=()=>{leanKey=+b.dataset.lean;document.querySelectorAll('[data-lean]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));});
+updatePoseButtons();
 function begin(){waitPause=$('pause').checked;restart();document.activeElement.blur()}
 $('go').onclick=()=>{begin();startCamera()};
-$('demo').onclick=()=>{begin();mode='demo';$('start').style.display='none'};
+$('demo').onclick=()=>{if(booting)return;stopCamera();begin();pose=1;leanKey=0;updatePoseButtons();mode='demo';$('start').style.display='none';$('cam').style.display='none';$('touchDemo').style.display='flex';$('cameraToggle').hidden=true;};
 let prev=performance.now();
 function frame(now){
   requestAnimationFrame(frame);
@@ -579,10 +642,10 @@ function frame(now){
   if(mode==='camera')detect(now);
   const f=mode==='camera'?sm:mode==='demo'?{...PRESET[pose],lean:leanKey}:null;
   if(play){play.i+=dt*8;const h=hist[Math.floor(play.i)];
-    if(h){if(play.at!==Math.floor(play.i)){play.at=Math.floor(play.i);P=structuredClone(h.P);play.stage=h.stage;}}else{P=play.real;play=null;}}
+    if(h){if(play.at!==Math.floor(play.i)){play.at=Math.floor(play.i);P=copyData(h.P);play.stage=h.stage;}}else{P=play.real;play=null;}}
   else if(mode!=='idle'&&$('cmp').style.display!=='flex'){step(dt,f);
-    if(!S.hold&&S.stage>0&&!hist.done&&(histT+=dt)>.5){histT=0;hist.push({P:structuredClone(P),stage:S.stage});}
-    if(S.done&&!hist.done){hist.push({P:structuredClone(P),stage:4});hist.done=true;}}
+    if(!S.hold&&S.stage>0&&!hist.done&&(histT+=dt)>.5){histT=0;hist.push({P:copyData(P),stage:S.stage});}
+    if(S.done&&!hist.done){hist.push({P:copyData(P),stage:4});hist.done=true;}}
   follow(dt,f);
   const bg=cx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#141618');bg.addColorStop(1,'#34383b');cx.fillStyle=bg;cx.fillRect(0,0,W,H);
   scene();takeShot(dt);
@@ -590,9 +653,10 @@ function frame(now){
   drawCompare(dt);
   if(S.done&&!S.saved){snapshot();S.saved=true;}
   drawMemory();drawGallery();drawStages();
-  ui(f,mode==='demo'?'演示模式：数字 1–5 换姿势，按住 ← → 倾斜':'');
+  ui(f,mode==='demo'?'演示模式：点击下方动作按钮，或用数字 1–5 和方向键':'');
 }
 requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(mode==='camera'){stopCamera();mode='idle';$('start').style.display='flex';$('cam').style.display='none';}});
 addEventListener('error',e=>{$('hint').textContent='程序出错：'+e.message});
 </script>
 </body>
